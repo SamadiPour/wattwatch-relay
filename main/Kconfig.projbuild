@@ -1,0 +1,12 @@
+menu "wattwatch relay"
+    config RELAY_SIMULATE
+        bool "Simulate the inverter"
+        default n
+        help
+            Made-up readings instead of Bluetooth, to try the network side without an inverter.
+            Point it at a test wattwatch, never at the one that keeps your history.
+
+    config RELAY_LED_GPIO
+        int "Status LED GPIO (-1: none)"
+        default 2
+endmenu
