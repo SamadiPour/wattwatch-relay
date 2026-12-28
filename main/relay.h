@@ -7,6 +7,8 @@
 //                                      │ plan, clock, confirmation, firmware version
 //                                      ▼
 //                                 plan.c, update.c
+//
+//   ask.c ── an open request to wattwatch ──► reader_ask: a reading now, when someone wants one
 #pragma once
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -67,6 +69,12 @@ bool current_plan(plan_t *out);  // false until wattwatch has handed one out
 bool clock_set(void);
 int64_t uptime_ms(void);
 int64_t clock_ms(void);
+
+// ----- main.c -----
+void reader_ask(uint16_t every);  // a reading now, with the blocks the plan reads at least every n-th time
+
+// ----- ask.c -----
+void ask_start(void);
 
 // ----- update.c: firmware from wattwatch -----
 void update_confirm_running(void);                 // this version works: keep it

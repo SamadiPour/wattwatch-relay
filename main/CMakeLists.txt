@@ -1,4 +1,4 @@
-set(srcs main.c frame.c store.c plan.c aes_port.c queue.c net.c uplink.c update.c led.c settings.c)
+set(srcs main.c frame.c store.c plan.c aes_port.c queue.c net.c uplink.c ask.c update.c led.c settings.c)
 if(CONFIG_RELAY_SIMULATE)
     list(APPEND srcs inverter_sim.c)
 else()

@@ -240,12 +240,55 @@ static void test_json(void) {
     assert(n && n < sizeof wide);
 }
 
+// ---------------------------------------------------------------- when readings start
+
+static void test_asked(void) {
+    assert(asked_parse("{\"read\":1}") == 1 && asked_parse("{\"read\":120}") == 120);
+    const char *nothing[] = {"{\"read\":0}", "{}", "", "{\"read\":true}", "{\"read\":-1}", "{\"read\":70000}", "[1]", "{\"read\":"};
+    for (size_t i = 0; i < sizeof nothing / sizeof *nothing; i++) assert(asked_parse(nothing[i]) == 0);
+}
+
+static void test_schedule(void) {
+    schedule_t s = {0};
+    assert(schedule_wait(&s, false, 5000) == 0 && schedule_start(&s, 30000, 5000));  // the first one at once
+    schedule_done(&s, 5000, 14);
+    assert(s.next == 30000 && s.free_at == 19000);
+    assert(schedule_wait(&s, false, 6000) == 24000);
+    assert(schedule_wait(&s, true, 6000) == 13000);  // asked: once the one before is long enough ago
+    assert(schedule_wait(&s, true, 20000) == 0 && !schedule_start(&s, 30000, 20000));
+    schedule_done(&s, 20000, 10);
+    assert(s.next == 30000 && schedule_wait(&s, false, 26000) == 4000);  // the grid stays
+    assert(schedule_wait(&s, false, 30000) == 0 && schedule_start(&s, 30000, 30000) && s.next == 60000);
+    schedule_done(&s, 30000, 10);
+    assert(!schedule_start(&s, 30000, 55000));
+    schedule_done(&s, 55000, 10);
+    assert(schedule_wait(&s, false, 60000) == 5000);  // too close to one that was asked for: a little later
+    assert(schedule_start(&s, 30000, 65000) && s.next == 90000);
+    assert(schedule_start(&s, 30000, 500000) && s.next == 530000);  // after a long break: a new grid
+
+    // Someone who asks all the time: never more than a read a second, and the grid's readings still get their turn.
+    memset(&s, 0, sizeof s);
+    int64_t last = -100000, last_reads = 0;
+    unsigned grid = 0, total = 0;
+    for (int64_t now = 0; now < 3600 * 1000; now += 100) {
+        if (schedule_wait(&s, true, now)) continue;
+        assert(now - last >= PLAN_MIN_INTERVAL_S * 1000 && now - last >= last_reads * 1000);
+        last_reads = schedule_start(&s, 30000, now) ? (grid++, 14) : 10;
+        schedule_done(&s, now, last_reads);
+        last = now;
+        total += last_reads;
+    }
+    assert(total <= 3600 + 14 && grid >= 115);
+}
+
 int main(void) {
     test_requests();
     test_replies();
     test_queue_basics();
     test_queue_power_cuts();
     test_plan();
+    test_asked();
+    test_schedule();
     test_json();
     puts("all tests passed");
     return 0;

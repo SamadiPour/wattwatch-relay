@@ -17,20 +17,31 @@ enum {
 
 static void put16(uint8_t *p, uint16_t v) { p[0] = v >> 8; p[1] = v & 0xFF; }
 
-// Takes one reading: every read of the plan that is due, into one record. False if the inverter gave nothing.
-static bool take_reading(const plan_t *plan, uint16_t wait[], uint8_t failed[]) {
+static TaskHandle_t reader_task;
+static atomic_uint asked;  // a reading is wanted now, with the blocks read at least every n-th time; 0: none
+
+void reader_ask(uint16_t every) {
+    unsigned before = atomic_load(&asked);
+    while (before < every && !atomic_compare_exchange_weak(&asked, &before, every)) {}
+    if (reader_task) xTaskNotifyGive(reader_task);
+}
+
+// Takes one reading: every read of the plan that is due (on the grid) or asked for, into one record. False if the
+// inverter gave nothing. `reads`: how many it was asked.
+static bool take_reading(const plan_t *plan, uint16_t wait[], uint8_t failed[], bool grid, unsigned wanted, uint32_t *reads) {
     static uint8_t payload[STORE_MAX_PAYLOAD];
     size_t len = 0;
     unsigned silent = 0, blocks = 0;
     int64_t started = uptime_ms(), taken = started;
     for (uint32_t i = 0; i < plan->reads; i++) {
         const plan_read_t *r = &plan->read[i];
-        if (wait[i] > 1) {
-            wait[i]--;
-            continue;
-        }
+        bool due = grid && wait[i] <= 1;
+        if (grid && !due) wait[i]--;
+        // One that failed is not pressed because someone asks: it keeps to its wait.
+        if (!due && !(r->every <= wanted && (!failed[i] || wait[i] <= 1))) continue;
         if (len + 4 + 2 * r->count > sizeof payload) break;
         esp_task_wdt_reset();
+        ++*reads;
         read_result_t result = inverter_read(r->start, r->count, payload + len + 4);
         if (result == READ_NO_LINK) break;
         if (result == READ_OK) {
@@ -70,7 +81,8 @@ static void reader(void *arg) {
     uint16_t wait[PLAN_MAX_READS] = {0};
     uint8_t failed[PLAN_MAX_READS] = {0};
     char current[sizeof plan.id] = "";
-    int64_t next = 0, last_good = uptime_ms();
+    schedule_t schedule = {0};
+    int64_t last_good = uptime_ms();
     esp_task_wdt_add(NULL);
     for (;;) {
         esp_task_wdt_reset();
@@ -92,14 +104,20 @@ static void reader(void *arg) {
             memset(wait, 0, sizeof wait);  // read everything once the link is back
             continue;
         }
-        int64_t left = next - uptime_ms();
-        if (left > 0) {
-            vTaskDelay(pdMS_TO_TICKS(left < 1000 ? left : 1000));
+        unsigned wanted = atomic_load(&asked);
+        uint32_t left = schedule_wait(&schedule, wanted, uptime_ms());
+        if (left) {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(left < 1000 ? left : 1000));  // reader_ask ends it
             continue;
         }
-        // On a fixed grid, so readings do not drift apart by the time they take.
-        next = left < -(int64_t)plan.interval_ms ? uptime_ms() + plan.interval_ms : next + plan.interval_ms;
-        if (take_reading(&plan, wait, failed)) last_good = uptime_ms();
+        int64_t started = uptime_ms();
+        uint32_t reads = 0;
+        bool grid = schedule_start(&schedule, plan.interval_ms, started);
+        if (take_reading(&plan, wait, failed, grid, wanted, &reads)) last_good = uptime_ms();
+        schedule_done(&schedule, started, reads);
+        // Also what was asked for meanwhile, unless it is more than this reading had.
+        unsigned now_wanted = atomic_load(&asked);
+        if (now_wanted <= (wanted ? wanted : 1)) atomic_compare_exchange_strong(&asked, &now_wanted, 0);
     }
 }
 
@@ -117,5 +135,6 @@ void app_main(void) {
     uplink_start();
     inverter_start();
     led_start();
-    xTaskCreatePinnedToCore(reader, "reader", 4096, NULL, 5, NULL, 1);
+    xTaskCreatePinnedToCore(reader, "reader", 4096, NULL, 5, &reader_task, 1);
+    ask_start();
 }
