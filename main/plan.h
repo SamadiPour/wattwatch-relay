@@ -31,6 +31,19 @@ typedef struct {
 bool answer_parse(const char *json, answer_t *out);
 bool plan_valid(const plan_t *plan);
 
+// The answer to the open request (ask.c): 0, or a reading is wanted now, with the blocks read at least every n-th time.
+uint16_t asked_parse(const char *json);
+
+// When readings start: on the plan's grid, and in between when one is asked for. Never closer to the one before than
+// PLAN_MIN_INTERVAL_S, nor than a second for each read that one took, however often someone asks.
+typedef struct {
+    int64_t next;     // on the grid, ms
+    int64_t free_at;  // none sooner than this
+} schedule_t;
+uint32_t schedule_wait(const schedule_t *s, bool asked, int64_t now);        // ms until a reading may start, 0: now
+bool schedule_start(schedule_t *s, uint32_t interval_ms, int64_t now);       // one starts; true if it is the grid's
+void schedule_done(schedule_t *s, int64_t started, uint32_t reads);
+
 // One reading as JSON. `payload` is blocks of {start (2), count (2), words}, big-endian. Returns the length, 0 if it
 // does not fit.
 size_t reading_json(char *out, size_t max, uint64_t seq, int64_t age_ms, const uint8_t *payload, size_t len);

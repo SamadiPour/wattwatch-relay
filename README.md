@@ -15,9 +15,10 @@ so nothing is missing afterwards. It can only read: there is no write request in
 | | |
 |---|---|
 | **Readings** | Every live value every 30 s, settings every 5 min, versions every hour; what and how often comes from wattwatch, so new registers need no new firmware |
+| **On request** | A reading at once when someone asks for one in wattwatch (0.9.0 or later). The board keeps a request open for that, so it takes no commands from the network |
 | **Queue** | 1.3 MB of flash: about 17 hours at 30 s. Survives power cuts, also in the middle of a write. Oldest go first when full |
 | **Delivery** | One post per reading; the backlog in batches, oldest first, each with its age. Repeats are recognised by wattwatch |
-| **Careful** | One read at a time, never more than one a second on average. A block the inverter does not answer is tried less and less often, one it refuses only every ten minutes |
+| **Careful** | One read at a time, never more than one a second on average, and at least 10 s between the starts of two readings, however often someone asks. A block the inverter does not answer is tried less and less often, one it refuses only every ten minutes |
 | **Recovery** | Reconnects Bluetooth and Wi-Fi by itself; watchdog; restarts after 30 minutes without the inverter |
 | **Updates** | From wattwatch over Wi-Fi, into a second slot, undone if the new version cannot reach wattwatch |
 | **LED** | Shows the state, to find a good place without a computer |
@@ -69,6 +70,7 @@ second time in YAML. Plain ESP-IDF does the same with less in between.
 | [main/frame.c](main/frame.c) | The module's frames: AES, CRC, reassembly |
 | [main/store.c](main/store.c), [main/queue.c](main/queue.c) | The queue in flash |
 | [main/uplink.c](main/uplink.c), [main/plan.c](main/plan.c) | Posts and wattwatch's answers |
+| [main/ask.c](main/ask.c) | The open request: readings when someone asks |
 | [main/update.c](main/update.c) | Firmware updates |
 | [main/net.c](main/net.c), [main/settings.c](main/settings.c), [main/led.c](main/led.c) | Wi-Fi, settings, LED |
 

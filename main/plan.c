@@ -62,6 +62,31 @@ bool answer_parse(const char *json, answer_t *out) {
     return ok;
 }
 
+uint16_t asked_parse(const char *json) {
+    cJSON *root = cJSON_Parse(json);
+    double v = 0;
+    number(cJSON_GetObjectItem(root, "read"), 1, 0xFFFF, &v);
+    cJSON_Delete(root);
+    return (uint16_t)v;
+}
+
+uint32_t schedule_wait(const schedule_t *s, bool asked, int64_t now) {
+    int64_t at = asked && now < s->next ? now : s->next;
+    if (at < s->free_at) at = s->free_at;
+    return at > now ? (uint32_t)(at - now) : 0;
+}
+
+bool schedule_start(schedule_t *s, uint32_t interval_ms, int64_t now) {
+    if (now < s->next) return false;
+    // On a fixed grid, so readings do not drift apart by the time they take.
+    s->next = now - s->next > interval_ms ? now + interval_ms : s->next + interval_ms;
+    return true;
+}
+
+void schedule_done(schedule_t *s, int64_t started, uint32_t reads) {
+    s->free_at = started + 1000 * (int64_t)(reads > PLAN_MIN_INTERVAL_S ? reads : PLAN_MIN_INTERVAL_S);
+}
+
 size_t reading_json(char *out, size_t max, uint64_t seq, int64_t age_ms, const uint8_t *payload, size_t len) {
     static const char hex[] = "0123456789ABCDEF";
     if (2 * len + 13 * (len / 6) + 80 > max) return 0;  // 13: the most a block of 6 bytes or more adds
