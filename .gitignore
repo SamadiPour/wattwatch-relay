@@ -8,3 +8,4 @@ config.env
 test/run
 test/run.dSYM/
 .DS_Store
+/esp-idf/
